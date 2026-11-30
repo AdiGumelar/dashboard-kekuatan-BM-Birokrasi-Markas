@@ -8,9 +8,13 @@ import {
   User,
   Clock,
   Sparkles,
-  MapPin
+  MapPin,
+  FileSpreadsheet,
+  Loader2
 } from '@lucide/vue'
 import { useDashboardData } from '../composables/useDashboardData'
+import { useAuth } from '../composables/useAuth'
+import { exportStatusPenayanganToExcel } from '../utils/exportExcel'
 
 const {
   isStatusPenayanganModalOpen,
@@ -18,8 +22,11 @@ const {
   kabupatenPenayanganList
 } = useDashboardData()
 
+const { isPt, isAm, currentPtCode, currentPtInfo, currentAmCode } = useAuth()
+
 const statusTab = ref('all') // 'all' | 'tayang' | 'proses' | 'belum'
 const searchModal = ref('')
+const isExporting = ref(false)
 
 const countTotal = computed(() => kabupatenPenayanganList.value.length)
 const countTayang = computed(() => kabupatenPenayanganList.value.filter(k => k.statusPenayanganMeta.isTayang).length)
@@ -51,6 +58,43 @@ const displayedList = computed(() => {
 
   return list
 })
+
+async function handleExportExcel() {
+  if (displayedList.value.length === 0 || isExporting.value) return
+  isExporting.value = true
+
+  try {
+    const scopeLabel = isPt.value
+      ? (currentPtInfo.value?.code || currentPtCode.value || 'PT')
+      : isAm.value
+      ? (currentAmCode.value || 'AM')
+      : 'Nasional'
+
+    const tabLabelMap = {
+      all: 'Semua',
+      tayang: 'Sudah Tayang',
+      proses: 'Proses',
+      belum: 'Belum Tayang'
+    }
+
+    await exportStatusPenayanganToExcel({
+      rows: displayedList.value,
+      summary: {
+        total: countTotal.value,
+        tayang: countTayang.value,
+        proses: countProses.value,
+        belum: countBelum.value
+      },
+      scopeLabel,
+      filterTabLabel: tabLabelMap[statusTab.value] || 'Semua',
+      searchQuery: searchModal.value
+    })
+  } catch (err) {
+    console.error('Gagal mengekspor Excel Status Penayangan:', err)
+  } finally {
+    isExporting.value = false
+  }
+}
 
 function handleKeyDown(e) {
   if (e.key === 'Escape' && isStatusPenayanganModalOpen.value) {
@@ -109,8 +153,8 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <!-- Toolbar: Tabs & Search -->
-      <div class="p-4 sm:p-5 border-b border-slate-200/80 bg-slate-50/70 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shrink-0">
+      <!-- Toolbar: Tabs, Search & Export -->
+      <div class="p-4 sm:p-5 border-b border-slate-200/80 bg-slate-50/70 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 shrink-0">
         <!-- Quick Status Tabs -->
         <div class="flex items-center gap-1.5 p-1 bg-slate-200/70 rounded-xl text-xs font-semibold overflow-x-auto">
           <button
@@ -169,15 +213,29 @@ onUnmounted(() => {
           </button>
         </div>
 
-        <!-- Search Input -->
-        <div class="relative w-full sm:w-64">
-          <Search class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            v-model="searchModal"
-            type="text"
-            placeholder="Cari kabupaten, BO, BM..."
-            class="w-full pl-9 pr-3 py-1.5 text-xs bg-white text-slate-800 placeholder-slate-400 rounded-xl border border-slate-200 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-hidden transition-all shadow-2xs"
-          />
+        <!-- Search Input & Export Button -->
+        <div class="flex items-center gap-2 w-full lg:w-auto">
+          <div class="relative flex-1 lg:w-56">
+            <Search class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              v-model="searchModal"
+              type="text"
+              placeholder="Cari kabupaten, BO, BM..."
+              class="w-full pl-9 pr-3 py-1.5 text-xs bg-white text-slate-800 placeholder-slate-400 rounded-xl border border-slate-200 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-hidden transition-all shadow-2xs"
+            />
+          </div>
+
+          <button
+            type="button"
+            @click="handleExportExcel"
+            :disabled="displayedList.length === 0 || isExporting"
+            title="Export data status penayangan ke file Excel (.xlsx)"
+            class="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed rounded-xl transition-all cursor-pointer shadow-2xs shrink-0 whitespace-nowrap"
+          >
+            <Loader2 v-if="isExporting" class="w-3.5 h-3.5 animate-spin" />
+            <FileSpreadsheet v-else class="w-3.5 h-3.5" />
+            <span>{{ isExporting ? 'Memproses...' : 'Export Excel' }}</span>
+          </button>
         </div>
       </div>
 
